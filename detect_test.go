@@ -19,8 +19,13 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 		workingDir string
 		detect     packit.DetectFunc
 
-		expectedFullPlan packit.BuildPlan
-		expectedUvPlan   packit.BuildPlan
+		expectedSimplePlan packit.BuildPlan
+		expectedUvPlan     packit.BuildPlan
+		expectedPixiPlan   packit.BuildPlan
+		expectedCondaPlan  packit.BuildPlan
+		expectSitePlan     packit.BuildPlan
+		expectedPipenvPlan packit.BuildPlan
+		expectedPoetryPlan packit.BuildPlan
 	)
 
 	it.Before(func() {
@@ -32,55 +37,27 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 
 		detect = pythonstart.Detect()
 
-		expectedFullPlan = packit.BuildPlan{
-			Provides: []packit.BuildPlanProvision{},
-			Requires: []packit.BuildPlanRequirement{
-				pythonstart.NewLaunchRequirement(pythonstart.CPython),
-				pythonstart.NewLaunchRequirement(pythonstart.SitePackages),
-			},
-			Or: []packit.BuildPlan{
-				{
-					Provides: []packit.BuildPlanProvision{},
-					Requires: []packit.BuildPlanRequirement{
-						pythonstart.NewLaunchRequirement(pythonstart.CPython),
-						pythonstart.NewLaunchRequirement(pythonstart.SitePackages),
-						pythonstart.NewLaunchRequirement(pythonstart.PipEnv),
-					},
-				},
-				{
-					Provides: []packit.BuildPlanProvision{},
-					Requires: []packit.BuildPlanRequirement{
-						pythonstart.NewLaunchRequirement(pythonstart.CondaEnv),
-					},
-				},
-				{
-					Provides: []packit.BuildPlanProvision{},
-					Requires: []packit.BuildPlanRequirement{
-						pythonstart.NewLaunchRequirement(pythonstart.PixiEnv),
-					},
-				},
-				{
-					Provides: []packit.BuildPlanProvision{},
-					Requires: []packit.BuildPlanRequirement{
-						pythonstart.NewLaunchRequirement(pythonstart.CPython),
-						pythonstart.NewLaunchRequirement(pythonstart.Poetry),
-						pythonstart.NewLaunchRequirement(pythonstart.PoetryVenv),
-					},
-				},
-				{
-					Provides: []packit.BuildPlanProvision{},
-					Requires: []packit.BuildPlanRequirement{
-						pythonstart.NewLaunchRequirement(pythonstart.CPython),
-					},
-				},
-			},
-		}
-		expectedUvPlan = packit.BuildPlan{
-			Provides: []packit.BuildPlanProvision{},
-			Requires: []packit.BuildPlanRequirement{
-				pythonstart.NewLaunchRequirement(pythonstart.UvEnv),
-			},
-		}
+		expectedSimplePlan = pythonstart.NewBuildPlan(pythonstart.NewLaunchRequirement(pythonstart.CPython))
+		expectedUvPlan = pythonstart.NewBuildPlan(pythonstart.NewLaunchRequirement(pythonstart.UvEnv))
+		expectedPixiPlan = pythonstart.NewBuildPlan(pythonstart.NewLaunchRequirement(pythonstart.PixiEnv))
+		expectedCondaPlan = pythonstart.NewBuildPlan(pythonstart.NewLaunchRequirement(pythonstart.CondaEnv))
+		expectSitePlan = pythonstart.NewBuildPlan([]packit.BuildPlanRequirement{
+			pythonstart.NewLaunchRequirement(pythonstart.CPython),
+			pythonstart.NewLaunchRequirement(pythonstart.SitePackages),
+		}...,
+		)
+		expectedPipenvPlan = pythonstart.NewBuildPlan([]packit.BuildPlanRequirement{
+			pythonstart.NewLaunchRequirement(pythonstart.CPython),
+			pythonstart.NewLaunchRequirement(pythonstart.SitePackages),
+			pythonstart.NewLaunchRequirement(pythonstart.PipEnv),
+		}...,
+		)
+		expectedPoetryPlan = pythonstart.NewBuildPlan([]packit.BuildPlanRequirement{
+			pythonstart.NewLaunchRequirement(pythonstart.CPython),
+			pythonstart.NewLaunchRequirement(pythonstart.Poetry),
+			pythonstart.NewLaunchRequirement(pythonstart.PoetryVenv),
+		}...,
+		)
 	})
 
 	it.After(func() {
@@ -94,7 +71,7 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 					WorkingDir: workingDir,
 				})
 				Expect(err).NotTo(HaveOccurred())
-				Expect(result.Plan).To(Equal(expectedFullPlan))
+				Expect(result.Plan).To(Equal(expectedSimplePlan))
 			})
 		})
 
@@ -123,14 +100,8 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 						WorkingDir: workingDir,
 					})
 					watchexecBuildPlan := packit.BuildPlan{}
-					watchexecBuildPlan.Provides = expectedFullPlan.Provides
-					watchexecBuildPlan.Requires = append(expectedFullPlan.Requires, pythonstart.NewLaunchRequirement(pythonstart.WatchExec))
-					watchexecBuildPlan.Or = make([]packit.BuildPlan, len(expectedFullPlan.Or))
-					for i := range expectedFullPlan.Or {
-						watchexecBuildPlan.Or[i].Provides = expectedFullPlan.Or[i].Provides
-						watchexecBuildPlan.Or[i].Requires = append(expectedFullPlan.Or[i].Requires,
-							pythonstart.NewLaunchRequirement(pythonstart.WatchExec))
-					}
+					watchexecBuildPlan.Provides = expectedSimplePlan.Provides
+					watchexecBuildPlan.Requires = append(expectedSimplePlan.Requires, pythonstart.NewLaunchRequirement(pythonstart.WatchExec))
 					Expect(err).NotTo(HaveOccurred())
 					Expect(result.Plan).To(Equal(watchexecBuildPlan))
 				})
@@ -172,19 +143,6 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 			})
 		})
 
-		context("when BP_LAUNCH_WITH_TINI is malformed", func() {
-			it.Before(func() {
-				t.Setenv(pythonstart.LaunchWithTiniEnvName, "not-a-bool")
-			})
-
-			it("returns an error", func() {
-				_, err := detect(packit.DetectContext{
-					WorkingDir: workingDir,
-				})
-				Expect(err).To(MatchError(ContainSubstring("failed to parse BP_LAUNCH_WITH_TINI value not-a-bool")))
-			})
-		})
-
 		context("when BP_ENABLE_PACKAGE_MANAGERS=true in the build environment", func() {
 			it.Before(func() {
 				t.Setenv(pythonstart.PackageManagersEnvName, "true")
@@ -196,19 +154,8 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 						WorkingDir: workingDir,
 					})
 					pmBuildPlan := packit.BuildPlan{}
-					pmBuildPlan.Provides = expectedFullPlan.Provides
-					pmBuildPlan.Requires = append(expectedFullPlan.Requires, pythonstart.NewBuildRequirement(pythonstart.PackageManagersPlanEntry))
-					pmBuildPlan.Or = make([]packit.BuildPlan, len(expectedFullPlan.Or))
-					for i := range expectedFullPlan.Or {
-						pmBuildPlan.Or[i].Provides = expectedFullPlan.Or[i].Provides
-						if i == len(expectedFullPlan.Or) - 1 {
-							pmBuildPlan.Or[i].Requires = expectedFullPlan.Or[i].Requires
-						} else {
-
-						pmBuildPlan.Or[i].Requires = append(expectedFullPlan.Or[i].Requires,
-							pythonstart.NewBuildRequirement(pythonstart.PackageManagersPlanEntry))
-						}
-					}
+					pmBuildPlan.Provides = expectedSimplePlan.Provides
+					pmBuildPlan.Requires = append(expectedSimplePlan.Requires, pythonstart.NewBuildRequirement(pythonstart.PackageManagersPlanEntry))
 					Expect(err).NotTo(HaveOccurred())
 					Expect(result.Plan).To(Equal(pmBuildPlan))
 				})
@@ -253,10 +200,11 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 			})
 
 			it("passes detection", func() {
-				_, err := detect(packit.DetectContext{
+				result, err := detect(packit.DetectContext{
 					WorkingDir: workingDir,
 				})
 				Expect(err).NotTo(HaveOccurred())
+				Expect(result.Plan).To(Equal(expectedCondaPlan))
 			})
 		})
 
@@ -267,10 +215,11 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 			})
 
 			it("passes detection", func() {
-				_, err := detect(packit.DetectContext{
+				result, err := detect(packit.DetectContext{
 					WorkingDir: workingDir,
 				})
 				Expect(err).NotTo(HaveOccurred())
+				Expect(result.Plan).To(Equal(expectSitePlan))
 			})
 		})
 
@@ -281,10 +230,11 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 			})
 
 			it("passes detection", func() {
-				_, err := detect(packit.DetectContext{
+				result, err := detect(packit.DetectContext{
 					WorkingDir: workingDir,
 				})
 				Expect(err).NotTo(HaveOccurred())
+				Expect(result.Plan).To(Equal(expectedCondaPlan))
 			})
 		})
 
@@ -295,10 +245,26 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 			})
 
 			it("passes detection", func() {
-				_, err := detect(packit.DetectContext{
+				result, err := detect(packit.DetectContext{
 					WorkingDir: workingDir,
 				})
 				Expect(err).NotTo(HaveOccurred())
+				Expect(result.Plan).To(Equal(expectedPoetryPlan))
+			})
+		})
+
+		context("When only a Pipfile.lock file is present", func() {
+			it.Before(func() {
+				Expect(os.RemoveAll(filepath.Join(workingDir, "x.py"))).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(workingDir, "Pipfile.lock"), []byte{}, os.ModePerm)).To(Succeed())
+			})
+
+			it("passes detection", func() {
+				result, err := detect(packit.DetectContext{
+					WorkingDir: workingDir,
+				})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result.Plan).To(Equal(expectedPipenvPlan))
 			})
 		})
 
@@ -309,10 +275,11 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 			})
 
 			it("passes detection", func() {
-				_, err := detect(packit.DetectContext{
+				result, err := detect(packit.DetectContext{
 					WorkingDir: workingDir,
 				})
 				Expect(err).NotTo(HaveOccurred())
+				Expect(result.Plan).To(Equal(expectedPixiPlan))
 			})
 		})
 
@@ -323,10 +290,11 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 			})
 
 			it("passes detection", func() {
-				_, err := detect(packit.DetectContext{
+				result, err := detect(packit.DetectContext{
 					WorkingDir: workingDir,
 				})
 				Expect(err).NotTo(HaveOccurred())
+				Expect(result.Plan).To(Equal(expectedUvPlan))
 			})
 		})
 
@@ -371,5 +339,17 @@ func testDetect(t *testing.T, context spec.G, it spec.S) {
 			})
 		})
 
+		context("when BP_LAUNCH_WITH_TINI is malformed", func() {
+			it.Before(func() {
+				t.Setenv(pythonstart.LaunchWithTiniEnvName, "not-a-bool")
+			})
+
+			it("returns an error", func() {
+				_, err := detect(packit.DetectContext{
+					WorkingDir: workingDir,
+				})
+				Expect(err).To(MatchError(ContainSubstring("failed to parse BP_LAUNCH_WITH_TINI value not-a-bool")))
+			})
+		})
 	})
 }
